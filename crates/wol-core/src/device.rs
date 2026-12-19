@@ -191,9 +191,7 @@ impl Device {
 
     /// Resolves the actual broadcast address this device should be woken on.
     pub fn broadcast_address(&self) -> Result<crate::ip::Ipv4, ValidateError> {
-        let host = self
-            .parsed_host()
-            .map_err(|e| ValidateError::BadIp(e))?;
+        let host = self.parsed_host().map_err(|e| ValidateError::BadIp(e))?;
         Ok(host.broadcast().0)
     }
 
@@ -226,11 +224,7 @@ struct Validated {
     mac: String,
 }
 
-fn validate_fields(
-    name: &str,
-    mac: &str,
-    broadcast_ip: &str,
-) -> Result<Validated, ValidateError> {
+fn validate_fields(name: &str, mac: &str, broadcast_ip: &str) -> Result<Validated, ValidateError> {
     if name.trim().is_empty() {
         return Err(ValidateError::EmptyName);
     }
@@ -267,11 +261,9 @@ impl core::fmt::Display for ValidateError {
         match self {
             ValidateError::EmptyName => f.write_str("设备名不能为空"),
             ValidateError::BadMac(e) => write!(f, "{e}"),
-            ValidateError::BadMacTarget(m) => write!(
-                f,
-                "MAC 地址 {} 不能作为唤醒目标",
-                m.to_canonical()
-            ),
+            ValidateError::BadMacTarget(m) => {
+                write!(f, "MAC 地址 {} 不能作为唤醒目标", m.to_canonical())
+            }
             ValidateError::BadIp(e) => write!(f, "{e}"),
         }
     }
@@ -325,15 +317,33 @@ mod tests {
     #[test]
     fn rejects_bad_device() {
         assert_eq!(
-            Device::new("".into(), "00:11:22:33:44:55".into(), "1.2.3.4".into(), "".into(), probe()),
+            Device::new(
+                "".into(),
+                "00:11:22:33:44:55".into(),
+                "1.2.3.4".into(),
+                "".into(),
+                probe()
+            ),
             Err(ValidateError::EmptyName)
         );
         assert!(matches!(
-            Device::new("x".into(), "nope".into(), "1.2.3.4".into(), "".into(), probe()),
+            Device::new(
+                "x".into(),
+                "nope".into(),
+                "1.2.3.4".into(),
+                "".into(),
+                probe()
+            ),
             Err(ValidateError::BadMac(_))
         ));
         assert!(matches!(
-            Device::new("x".into(), "00:11:22:33:44:55".into(), "999.1.1.1".into(), "".into(), probe()),
+            Device::new(
+                "x".into(),
+                "00:11:22:33:44:55".into(),
+                "999.1.1.1".into(),
+                "".into(),
+                probe()
+            ),
             Err(ValidateError::BadIp(_))
         ));
     }
@@ -349,7 +359,10 @@ mod tests {
         )
         .unwrap();
         // A host with a prefix resolves to the broadcast address.
-        assert_eq!(d.broadcast_address().unwrap().to_canonical(), "192.168.1.255");
+        assert_eq!(
+            d.broadcast_address().unwrap().to_canonical(),
+            "192.168.1.255"
+        );
         // An explicit broadcast address stays as-is.
         d.broadcast_ip = "10.0.0.255".into();
         assert_eq!(d.broadcast_address().unwrap().to_canonical(), "10.0.0.255");
