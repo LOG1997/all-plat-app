@@ -85,15 +85,12 @@ fn platform_badge() -> impl IntoElement {
 
 /// The virtualized device list.
 fn device_list(state: AppState, editing: Signal<Option<Device>>) -> impl IntoElement {
-    view().flex_1().child(
-        list(
-            move || state.devices.get().len(),
-            move |at| {
-                let device = state.devices.get()[at.index()].clone();
-                device_row(state, device, editing)
-            },
-        )
-        .key_at(move |i| state.devices.get()[i].id.clone()),
+    each(
+        state.devices,
+        move |d: &Device| d.id.clone(),
+        move |device: ReadSignal<Device>, _idx: ReadSignal<usize>| {
+            device_row(state, device.get(), editing)
+        },
     )
 }
 
@@ -210,15 +207,15 @@ fn status_line(state: AppState) -> impl IntoElement {
 
 /// The "add device" sheet.
 fn add_sheet(state: AppState, show_add: Signal<bool>) -> impl IntoElement {
-    let name = signal(String::new());
-    let mac = signal(String::new());
-    let ip = signal(String::new());
-    let notes = signal(String::new());
-    let method = signal(ProbeMethod::TcpPort);
-    let port = signal(String::from("22"));
+    when(show_add, move || {
+        let name = signal(String::new());
+        let mac = signal(String::new());
+        let ip = signal(String::new());
+        let notes = signal(String::new());
+        let method = signal(ProbeMethod::TcpPort);
+        let port = signal(String::from("22"));
 
-    if show_add.get() {
-        return sheet("添加设备", move || {
+        sheet("添加设备", move || {
             view()
                 .flex_col()
                 .gap_3()
@@ -255,27 +252,25 @@ fn add_sheet(state: AppState, show_add: Signal<bool>) -> impl IntoElement {
                                 },
                                 Err(e) => state.message.set(format!("输入错误：{e}")),
                             }
-                        }))
+                        })),
                 )
-        });
-    }
-    view()
+        })
+    })
 }
 
 /// The "edit device" sheet, pre-filled from `editing`.
 fn edit_sheet(state: AppState, editing: Signal<Option<Device>>) -> impl IntoElement {
-    let Some(device) = editing.get() else {
-        return view();
-    };
-    let name = signal(device.name.clone());
-    let mac = signal(device.mac.clone());
-    let ip = signal(device.broadcast_ip.clone());
-    let notes = signal(device.notes.clone());
-    let method = signal(device.probe.method);
-    let port = signal(device.probe.port.to_string());
-    let id = device.id.clone();
+    when(move || editing.get().is_some(), move || {
+        let device = editing.get().expect("editing is Some");
+        let name = signal(device.name.clone());
+        let mac = signal(device.mac.clone());
+        let ip = signal(device.broadcast_ip.clone());
+        let notes = signal(device.notes.clone());
+        let method = signal(device.probe.method);
+        let port = signal(device.probe.port.to_string());
+        let id = device.id.clone();
 
-    sheet("编辑设备", move || {
+        sheet("编辑设备", move || {
         view()
             .flex_col()
             .gap_3()
@@ -322,6 +317,7 @@ fn edit_sheet(state: AppState, editing: Signal<Option<Device>>) -> impl IntoElem
                     }))
             )
     })
+    })
 }
 
 /// Probe-method picker and port field.
@@ -344,14 +340,19 @@ fn probe_fields(method: Signal<ProbeMethod>, port: Signal<String>) -> impl IntoE
 
 /// A single-choice toggle in the probe picker.
 fn choice(label: &'static str, method: Signal<ProbeMethod>, value: ProbeMethod) -> impl IntoElement {
-    let selected = method.get() == value;
     view()
         .px_2()
         .py_1()
         .rounded(px(6.0))
-        .bg(move || if selected { theme().primary } else { theme().muted })
+        .bg(move || {
+            if method.get() == value {
+                theme().primary
+            } else {
+                theme().muted
+            }
+        })
         .text_color(move || {
-            if selected {
+            if method.get() == value {
                 theme().primary_foreground
             } else {
                 theme().foreground
@@ -363,9 +364,9 @@ fn choice(label: &'static str, method: Signal<ProbeMethod>, value: ProbeMethod) 
 
 /// The settings sheet: backend proxy URL (web builds).
 fn settings_sheet(show_settings: Signal<bool>) -> impl IntoElement {
-    let url = signal(crate::adapter::get_proxy_url());
-    if show_settings.get() {
-        return sheet("设置", move || {
+    when(show_settings, move || {
+        let url = signal(crate::adapter::get_proxy_url());
+        sheet("设置", move || {
             view()
                 .flex_col()
                 .gap_3()
@@ -385,9 +386,8 @@ fn settings_sheet(show_settings: Signal<bool>) -> impl IntoElement {
                             show_settings.set(false);
                         }))
                 )
-        });
-    }
-    view()
+        })
+    })
 }
 
 // --- Small styling helpers ------------------------------------------------

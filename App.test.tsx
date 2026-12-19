@@ -6,6 +6,22 @@ import { expect, open, test } from "nsh/test";
 test("shows the device manager", async () => {
   const app = await open(".");
   expect(app.texts()).toContain("WOL 设备管理");
-  // The add button is present.
   expect(app.texts()).toContain("添加");
+});
+
+test("opens the add sheet and adds a device through the UI", async () => {
+  const app = await open(".");
+  await app.press("添加");
+
+  // Type into the fields by their placeholders.
+  await app.type("text:NAS / 客厅电脑", "测试NAS");
+  await app.type("text:aa:bb:cc:dd:ee:ff", "00:11:22:33:44:55");
+  await app.type("text:192.168.1.255 或 192.168.1.10/24", "192.168.1.255");
+
+  await app.press("保存");
+
+  // The device now appears in the list.
+  const texts = app.texts();
+  expect(texts).toContain("测试NAS");
+  expect(texts).toContain("MAC  00:11:22:33:44:55");
 });
