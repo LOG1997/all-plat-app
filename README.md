@@ -1,79 +1,67 @@
-# my-app
+# my-app — WOL 设备唤醒管理
 
-An app written in Rust: its UI is `src/lib.rs`, and `nsh.json` names the root component (`"root": "App"`).
+基于 **Rust + nsh** 的跨平台 Wake-on-LAN 设备唤醒管理应用，适配
+**Web、Linux、Windows、Android**。
 
-```sh
-nsh run                      # this machine's backend; --target ios, android, web, macos, linux or windows
-nsh check                    # cargo check of the crate, then type checks App.test.tsx
-nsh test                     # cargo test, then App.test.tsx: the root tested from TypeScript, headless; --target to run it on a platform
-nsh test nsh.json --trace    # headless: what the root mounts, and the time of each commit
-nsh package --target web     # or ios, android, macos, linux, windows
+- 唤醒：严格校验 MAC/IP，构造标准魔术包，向指定广播 IP 发送 UDP 唤醒包；
+  支持单设备唤醒。
+- 设备管理：本地持久化台账（名称、MAC、目标广播 IP、备注、探测配置），
+  支持增删改查；定时/手动探测在线状态（在线 / 离线 / 超时）。
+- 扩展接口：预留通用调用接口，用于后续请求目标主机上的自建服务。
+- UI：简单可视化设备列表 + 操作按钮。**Web 端必须经后端代理完成 UDP 发送**
+  （浏览器不允许原始 UDP 广播，此限制严格遵守）。
+
+## 架构一览
+
+```
+my-app/
+├── crates/wol-core   # 无平台耦合核心（魔术包、MAC/IP 校验、设备模型、探测、扩展接口 trait）
+├── crates/wol-net    # 网络适配层（原生 UDP / Web 代理请求构造）
+├── crates/backend    # HTTP 后端代理（转发 UDP 唤醒、设备台账、探测、预留 /call）
+├── src/              # nsh UI（设备列表、表单、设置）+ 平台适配层
+├── scripts/          # 各平台编译/打包/运行脚本
+└── docs/             # 架构 / WOL 原理 / 扩展接口 / 配置与错误文案
 ```
 
-`nsh run` and `nsh package` mount the root on every platform, the browser included, without QuickJS: the app is Rust
-and native code from start to end (in the browser, with NSH's page script). Rust edits rebuild and restart the app.
+详见 [`docs/architecture.md`](docs/architecture.md)。
 
-```sh
+## 快速开始
+
+```bash
+# 开发运行（当前平台原生后端，热重载）
+nsh run
+
+# 或直接 cargo 运行桌面后端（Linux 需 GTK 4）
 cargo run
+
+# 运行全部测试
+./scripts/test.sh
 ```
 
-This starts the root directly on the machine's native desktop backend: GTK 4 on Linux, AppKit on macOS, Win32 on
-Windows. Install the backend's development libraries before building.
+启动后端代理（Web 端 UDP 转发所必需）：
 
-The `nsh` commands build the app's runners from the NSH crates `Cargo.toml` depends on: crates.io's at the version of
-the `nsh` you run (keep the `nsh-*` dependencies at that version when you upgrade `nsh`), or an NSH checkout's by path.
-
-## A title bar of your own
-
-The window keeps the system's title bar. To draw your own in its place (the window's background up to its top edge,
-your controls beside the window's), hide the system's and lay out a `title_bar()` row at the top: it moves the window
-and keeps its content clear of the window controls where it meets them, so a bar over each pane of a split view only
-steps aside on the pane at the window's edge.
-
-```rust
-use nsh_base::title_bar;
-use nsh_core::{desktop::{TitleBarOptions, TitleBarStyle, WindowAttributes}, prelude::*};
-
-app_window()
-    .id("main")
-    .attributes(WindowAttributes {
-        title_bar: Some(TitleBarOptions { style: TitleBarStyle::Hidden, ..Default::default() }),
-        ..Default::default()
-    })
-    .content(|| {
-        view().flex_1().child(
-            title_bar().h(px(44.0)).child(view().px_3().child(text("my-app"))),
-        )
-    })
+```bash
+./scripts/run-backend.sh --port 8787
 ```
 
-Its own padding goes on a view inside it; see [TitleBar](https://nsh.dev/elements/title-bar).
+## 打包各平台
 
-## Adding a TSX entry
-
-TSX screens can use the Rust components and modules, with hot reloading for the TSX. The crate's set,
-`#[native_module("my-app/native")]` in `src/lib.rs`, already exports `App`. Add an `App.tsx`:
-
-```tsx
-import { mount } from "nsh";
-import { App } from "my-app/native";
-
-mount(App);
+```bash
+./scripts/package-web.sh       # Web 静态站点（需配合后端代理）
+./scripts/package-linux.sh     # Linux（GTK 4）
+./scripts/package-windows.sh   # Windows（Win32）
+./scripts/package-android.sh   # Android（SDK/NDK）
 ```
 
-then run it with `nsh run App.tsx` (`tsconfig.json` is there for it and the test): a named TSX entry
-runs on QuickJS, while `nsh run` alone keeps running the Rust root. The first `nsh build App.tsx` writes the TypeScript
-declarations of `my-app/native` into `.nsh/types`. Register more with `registry.register::<…>()` (components),
-`registry.module::<…>()` and `registry.class::<…>()`.
+## 文档
 
-NSH-generated files stay in `.nsh/`: runner sources in `.nsh/rust/` and default packages in `.nsh/out/`.
-Cargo keeps its normal `target/` directory and respects your existing `CARGO_TARGET_DIR`.
+- [架构设计与模块职责](docs/architecture.md)
+- [WOL 原理、设备配置要求、跨公网局限](docs/wol.md)
+- [扩展接口使用方式](docs/extension-api.md)
+- [配置示例与错误提示文案](docs/config.md)
 
-We recommend building with [huacnlee/cargo](https://github.com/huacnlee/cargo), the Cargo NSH is developed with: a
-drop-in fork that builds each dependency once for all your projects and Git worktrees and keeps its build directory
-under a size limit on its own, with nothing to configure. It builds under `~/.cargo/targets/` and still puts the
-binaries in `target/`; it replaces `~/.cargo/bin/cargo`, and its README says how to put rustup's back.
+## nsh 说明
 
-```sh
-curl -fsSL https://huacnlee.github.io/cargo/install.sh | sh     # Windows: irm https://huacnlee.github.io/cargo/install.ps1 | iex
-```
+应用以 Rust 编写(`nsh.json` `"root": "App"`)。`src/lib.rs` 通过
+`#[native_module("my-app/native")]` 导出 `App` 组件与 `Wol` 模块（扩展接口），
+`nsh run` / `nsh package` 在各平台挂载同一 root。

@@ -1,0 +1,12 @@
+[package]
+name = "wol-net"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "wol_net"
+path = "src/lib.rs"
+
+[dependencies]
+wol-core = { path = "../wol-core" }

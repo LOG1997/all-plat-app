@@ -3,10 +3,9 @@
 // (`nsh.json` "root").
 import { expect, open, test } from "nsh/test";
 
-test("counts taps", async () => {
+test("shows the device manager", async () => {
   const app = await open(".");
-  expect(app.texts()).toContain("Count: 0");
-  await app.press("Tap");
-  await app.press("Tap");
-  expect(app.texts()).toContain("Count: 2");
+  expect(app.texts()).toContain("WOL 设备管理");
+  // The add button is present.
+  expect(app.texts()).toContain("添加");
 });
