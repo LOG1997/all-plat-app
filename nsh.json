@@ -1,0 +1,8 @@
+{
+  "name": "my-app",
+  "id": "com.example.myapp",
+  "version": "1.0.0",
+  "build": 1,
+  "rust": ".",
+  "root": "App"
+}
