@@ -7,11 +7,11 @@
 
 use nsh_core::prelude::*;
 
-use wol_core::device::{Device, DeviceId, DeviceStatus, ProbeConfig};
+use wol_core::device::{Device, DeviceId, DeviceStatus, ProbeConfig, ProbeMethod};
 use wol_core::store::Store;
 
 /// The shared application state, held in one handle the UI clones.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct AppState {
     pub devices: Signal<Vec<Device>>,
     /// A transient status line shown at the bottom (last action result).
@@ -76,8 +76,13 @@ impl AppState {
 
     /// Sets a device's status in place (no persistence).
     pub fn set_status(&self, id: &DeviceId, status: DeviceStatus) {
-        self.devices
-            .update(|list| list.iter_mut().for_each(|d| if &d.id == id { d.status = status; }));
+        self.devices.update(|list| {
+            list.iter_mut().for_each(|d| {
+                if &d.id == id {
+                    d.status = status;
+                }
+            })
+        });
     }
 
     /// Wakes a device and reports the outcome.
@@ -87,6 +92,8 @@ impl AppState {
             self.message.set("设备不存在".into());
             return;
         };
+        self.message
+            .set(format!("正在向 {} 发送唤醒包…", device.name));
         self.busy.set(true);
         let result = crate::adapter::wake_device(&device).await;
         self.busy.set(false);
@@ -100,9 +107,11 @@ impl AppState {
     pub async fn probe(&self, id: DeviceId) {
         let device = self.devices.get().iter().find(|d| d.id == id).cloned();
         let Some(device) = device else {
+            self.message.set("设备不存在".into());
             return;
         };
         self.set_status(&id, DeviceStatus::Timeout); // interim: "probing…"
+        self.message.set(format!("正在探测 {}…", device.name));
         self.busy.set(true);
         let result = crate::adapter::probe_device(&device).await;
         self.busy.set(false);
@@ -116,6 +125,20 @@ impl AppState {
                 self.set_status(&id, DeviceStatus::Unknown);
                 self.message.set(format!("探测失败：{e}"));
             }
+        }
+    }
+
+    /// Probes every device with an automatic probe method.
+    pub async fn probe_all(&self) {
+        let ids = self
+            .devices
+            .get()
+            .into_iter()
+            .filter(|device| device.probe.method != ProbeMethod::Manual)
+            .map(|device| device.id)
+            .collect::<Vec<_>>();
+        for id in ids {
+            self.probe(id).await;
         }
     }
 

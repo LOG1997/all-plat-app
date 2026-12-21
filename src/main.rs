@@ -13,7 +13,7 @@ use nsh_platform_windows as platform;
 fn main() -> impl std::process::Termination {
     env_logger::init();
     platform::run_app(
-        platform::AppSource::Rust(platform::Root::of::<nsh_app_my_app::App>()),
+        platform::AppSource::Rust(platform::Root::of::<wol_app::App>()),
         platform::AppOptions {
             title: "my-app".to_owned(),
             #[cfg(any(target_os = "linux", target_os = "windows"))]

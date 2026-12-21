@@ -1,12 +1,11 @@
 //! The application UI: a simple device list with actions.
 //!
 //! Layout, top to bottom: a header (title, platform badge, add/settings),
-//! a virtualized device list (name, MAC, target, status badge; wake/probe/
-//! edit/delete actions), a transient status line, and sheets for adding,
-//! editing a device and for the backend proxy URL (relevant to web builds,
-//! where raw UDP is impossible).
+//! a virtualized device-card list, a transient status line, and sheets for
+//! adding/editing devices and configuring the backend proxy URL. Selecting a
+//! card opens its wake/probe/edit/delete actions in a modal dialog.
 
-use nsh_base::theme;
+use nsh_base::{dialog, theme};
 use nsh_core::element::input;
 use nsh_core::prelude::*;
 use nsh_core::{element::desktop::window as app_window, shader::UniformValue::Color};
@@ -20,8 +19,11 @@ use crate::wol::AppState;
 pub fn App() -> impl IntoElement {
     let state = AppState::new();
     let editing: Signal<Option<Device>> = signal(None);
+    let selected_device: Signal<Option<DeviceId>> = signal(None);
     let show_add = signal(false);
     let show_settings = signal(false);
+    let initial_probe = state;
+    spawn(async move { initial_probe.probe_all().await });
 
     app_window().id("main").content(move || {
         view()
@@ -34,11 +36,12 @@ pub fn App() -> impl IntoElement {
                         .flex_1()
                         .flex_col()
                         .child(header(state, show_add, show_settings))
-                        .child(device_list(state, editing))
+                        .child(device_list(state, selected_device))
                         .child(status_line(state))
                         .child(add_sheet(state, show_add))
                         .child(edit_sheet(state, editing))
-                        .child(settings_sheet(show_settings)),
+                        .child(settings_sheet(show_settings))
+                        .child(device_actions_dialog(state, selected_device, editing)),
                 ),
             )
     })
@@ -90,115 +93,194 @@ fn platform_badge() -> impl IntoElement {
 }
 
 /// The virtualized device list.
-fn device_list(state: AppState, editing: Signal<Option<Device>>) -> impl IntoElement {
+fn device_list(state: AppState, selected_device: Signal<Option<DeviceId>>) -> impl IntoElement {
     each(
         state.devices,
         move |d: &Device| d.id.clone(),
         move |device: ReadSignal<Device>, _idx: ReadSignal<usize>| {
-            device_row(state, device.get(), editing)
+            device_row(device, selected_device)
         },
     )
 }
 
 /// One device row.
 fn device_row(
-    state: AppState,
-    device: Device,
-    editing: Signal<Option<Device>>,
+    device: ReadSignal<Device>,
+    selected_device: Signal<Option<DeviceId>>,
 ) -> impl IntoElement {
-    let status = device.status;
-    let mac = device.mac.clone();
-    let target = device.broadcast_ip.clone();
-    let name = device.name.clone();
-    let id = device.id.clone();
-    let for_edit = device.clone();
-
+    let id = device.get().id;
     view()
-        .flex_1()
+        .w_full()
+        .my_2()
         .px_4()
         .py_3()
-        .border_b_1()
+        .rounded(px(12.0))
+        .border_1()
         .border_color(move || theme().border)
-        .h_12()
-        // .bg(move || theme().chart_1)
+        .bg(move || theme().muted)
+        .on_press(move || selected_device.set(Some(id.clone())))
         .child(
             view()
-                .flex_col()
-                .gap_1()
+                .flex_row()
+                .items_center()
+                .gap_2()
                 .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            text(name.clone())
-                                .text_size(px(15.0))
-                                .font_weight(FontWeight::MEDIUM),
-                        )
-                        .child(status_badge(status)),
+                    text(move || device.get().name.clone())
+                        .text_size(px(16.0))
+                        .font_weight(FontWeight::SEMIBOLD),
                 )
+                .child(status_badge(device))
+                .child(spacer())
                 .child(
-                    text(format!("MAC  {mac}"))
-                        .text_size(px(12.0))
-                        .text_color(move || theme().muted_foreground),
-                )
-                .child(
-                    text(format!("目标  {target}"))
+                    text("操作 ›")
                         .text_size(px(12.0))
                         .text_color(move || theme().muted_foreground),
                 ),
         )
-        // .child(spacer())
         .child(
             view()
-                .m_2()
-                .flex_row()
-                .gap_2()
-                .items_center()
-                .child(wake_button(state, id.clone()))
-                .child(probe_button(state, id.clone()))
-                .child(action_button("编辑", move || {
-                    editing.set(Some(for_edit.clone()))
-                }))
-                .child(delete_button(state, id.clone())),
+                .mt_2()
+                .flex_col()
+                .gap_1()
+                .child(
+                    text(move || format!("目标  {}", device.get().broadcast_ip))
+                        .text_size(px(12.0))
+                        .text_color(move || theme().muted_foreground),
+                )
+                .child(
+                    text(move || format!("MAC  {}", device.get().mac))
+                        .text_size(px(12.0))
+                        .text_color(move || theme().muted_foreground),
+                )
+                .child(when(
+                    move || !device.get().notes.is_empty(),
+                    move || {
+                        text(move || device.get().notes.clone())
+                            .text_size(px(12.0))
+                            .text_color(move || theme().muted_foreground)
+                    },
+                )),
         )
 }
 
 /// The colored status badge next to a device name.
-fn status_badge(status: DeviceStatus) -> impl IntoElement {
-    let label = status.label();
+fn status_badge(device: ReadSignal<Device>) -> impl IntoElement {
     view()
         .px_2()
         .py_1()
         .rounded(px(6.0))
-        .bg(move || theme().muted)
+        .bg(move || match device.get().status {
+            DeviceStatus::Online => theme().primary,
+            DeviceStatus::Timeout => theme().accent,
+            DeviceStatus::Offline | DeviceStatus::Unknown => theme().muted,
+        })
         .child(
-            text(label)
+            text(move || device.get().status.label().to_owned())
                 .text_size(px(11.0))
-                .text_color(move || match status {
-                    DeviceStatus::Online => theme().primary,
+                .text_color(move || match device.get().status {
+                    DeviceStatus::Online => theme().primary_foreground,
                     DeviceStatus::Offline => theme().muted_foreground,
-                    DeviceStatus::Timeout => theme().accent_foreground,
+                    DeviceStatus::Timeout => theme().foreground,
                     DeviceStatus::Unknown => theme().muted_foreground,
                 }),
         )
 }
 
-fn wake_button(state: AppState, id: DeviceId) -> impl IntoElement {
-    prominent_button("唤醒", move || {
-        let id = id.clone();
-        spawn(async move { state.wake(id).await });
-    })
+/// Actions for the selected device, presented in a native modal dialog.
+fn device_actions_dialog(
+    state: AppState,
+    selected_device: Signal<Option<DeviceId>>,
+    editing: Signal<Option<Device>>,
+) -> impl IntoElement {
+    when(
+        move || selected_device.get().is_some(),
+        move || {
+            let id = selected_device
+                .get()
+                .expect("dialog is shown only for a selected device");
+            let device = state
+                .devices
+                .get()
+                .into_iter()
+                .find(|device| device.id == id)
+                .expect("selected device remains in the list");
+            let for_edit = device.clone();
+            let title = format!("{} 的设备操作", device.name);
+
+            dialog()
+                .label(title)
+                .on_cancel(move || selected_device.set(None))
+                .child(
+                    view()
+                        .w_full()
+                        .max_w(px(360.0))
+                        .p_4()
+                        .rounded(px(14.0))
+                        .border_1()
+                        .border_color(move || theme().border)
+                        .bg(move || theme().background)
+                        .flex_col()
+                        .gap_3()
+                        .child(
+                            text(device.name.clone())
+                                .text_size(px(18.0))
+                                .font_weight(FontWeight::SEMIBOLD),
+                        )
+                        .child(
+                            text(format!("MAC  {}", device.mac))
+                                .text_size(px(12.0))
+                                .text_color(move || theme().muted_foreground),
+                        )
+                        .child(
+                            text(format!("目标  {}", device.broadcast_ip))
+                                .text_size(px(12.0))
+                                .text_color(move || theme().muted_foreground),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .gap_2()
+                                .child(prominent_button("唤醒", {
+                                    let id = id.clone();
+                                    move || {
+                                        let id = id.clone();
+                                        spawn(async move { state.wake(id).await });
+                                    }
+                                }))
+                                .child(action_button("探测", {
+                                    let id = id.clone();
+                                    move || {
+                                        let id = id.clone();
+                                        spawn(async move { state.probe(id).await });
+                                    }
+                                })),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .gap_2()
+                                .child(action_button("编辑", move || {
+                                    editing.set(Some(for_edit.clone()));
+                                    selected_device.set(None);
+                                }))
+                                .child(delete_button(state, id, selected_device)),
+                        )
+                        .child(
+                            text(move || state.message.get().clone())
+                                .text_size(px(12.0))
+                                .text_color(move || theme().muted_foreground),
+                        )
+                        .child(action_button("关闭", move || selected_device.set(None))),
+                )
+        },
+    )
 }
 
-fn probe_button(state: AppState, id: DeviceId) -> impl IntoElement {
-    action_button("探测", move || {
-        let id = id.clone();
-        spawn(async move { state.probe(id).await });
-    })
-}
-
-fn delete_button(state: AppState, id: DeviceId) -> impl IntoElement {
+fn delete_button(
+    state: AppState,
+    id: DeviceId,
+    selected_device: Signal<Option<DeviceId>>,
+) -> impl IntoElement {
     view()
         .px_3()
         .py_2()
@@ -212,6 +294,7 @@ fn delete_button(state: AppState, id: DeviceId) -> impl IntoElement {
             } else {
                 state.message.set("已删除".into());
             }
+            selected_device.set(None);
         })
         .child(text("删除").text_size(px(13.0)))
 }

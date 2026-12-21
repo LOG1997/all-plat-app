@@ -1654,18 +1654,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nsh-app-my-app"
-version = "0.1.0"
-dependencies = [
- "env_logger",
- "nsh-base",
- "nsh-core",
- "nsh-platform-linux",
- "wol-core",
- "wol-net",
-]
-
-[[package]]
 name = "nsh-base"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3455,6 +3443,18 @@ checksum = "18e241e21bf0690cf99541caedf959c02c24f36f0bafec8f142ed4e6505ba774"
 dependencies = [
  "bitflags 2.13.2",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "wol-app"
+version = "0.1.0"
+dependencies = [
+ "env_logger",
+ "nsh-base",
+ "nsh-core",
+ "nsh-platform-linux",
+ "wol-core",
+ "wol-net",
 ]
 
 [[package]]

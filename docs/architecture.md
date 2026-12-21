@@ -61,7 +61,7 @@ my-app/
 | `backend` | HTTP 服务：`/wake` `/devices` `/probe` `/call`，文件持久化 | 原生 OS（浏览器之外的宿主） |
 | `src::adapter` | 把 core/net 绑定到 nsh 服务（storage、fetch、平台名） | nsh 引擎 |
 | `src::wol` | 响应式状态 + CRUD 操作 | nsh 引擎（Signal） |
-| `src::ui` | 设备列表 + 表单 + 设置 UI | nsh 引擎 |
+| `src::ui` | 设备卡片 + 操作弹窗 + 表单 + 设置 UI；启动时自动探测 | nsh 引擎 |
 | `src::module` | 导出给 TSX 的 `Wol.*` 扩展接口 | nsh 引擎 |
 
 ## 数据流
